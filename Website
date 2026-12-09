@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>실시간 스마트 수면 모니터링</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Pretendard:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+      transition: background-color 0.4s ease, color 0.4s ease;
+    }
+    .card {
+      transition: background-color 0.4s ease, border-color 0.4s ease, box-shadow 0.3s ease;
+    }
+    .sleep-active {
+      background-color: #090d16 !important;
+      color: #e2e8f0 !important;
+    }
+    .sleep-active header {
+      background-color: rgba(15, 23, 42, 0.85) !important;
+      border-color: #1e293b !important;
+    }
+    .sleep-active .card {
+      background-color: #131c2e !important;
+      border-color: #23314d !important;
+      color: #f8fafc !important;
+    }
+    .sleep-active .sub-text {
+      color: #94a3b8 !important;
+    }
+    .sleep-active .inner-box {
+      background-color: #0b1120 !important;
+      border-color: #1e293b !important;
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.45); }
+      50% { box-shadow: 0 0 0 12px rgba(99, 102, 241, 0); }
+    }
+    .sleep-btn-glow {
+      animation: pulseGlow 2.4s infinite;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- 상단 헤더 -->
+  <header class="border-b border-slate-200/80 backdrop-blur-md sticky top-0 z-20 bg-white/85">
+    <div class="max-w-6xl mx-auto px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-sm">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight">스마트 수면 실시간 모니터링</h1>
+          <p class="text-xs text-slate-500 sub-text">온습도·소리·압력 실시간 수신 · 잠 자세 5분 주기 분석</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        <button onclick="runDemoSample()"
+          class="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-300 hover:bg-slate-100 text-slate-600 transition">
+          화면 미리보기 테스트
+        </button>
+
+        <div id="statusBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">
+          <span id="statusDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span id="statusText">미연결</span>
+        </div>
+
+        <button id="connectBtn" onclick="toggleSerialConnection()"
+          class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 transition shadow-sm flex items-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+          </svg>
+          <span id="connectBtnText">아두이노 연결</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 대시보드 -->
+  <main class="max-w-6xl w-full mx-auto px-5 py-7 flex-1 space-y-6">
+
+    <!-- 잠자기 모드 컨트롤 바 -->
+    <section class="card bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm flex flex-col md:flex-row items-center justify-between gap-5">
+      <div class="space-y-1 text-center md:text-left">
+        <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-50 text-indigo-600 mb-1" id="modeTag">
+          실시간 모니터링 중 · 다음 자세 판별까지 <span id="minuteCounter">0</span>/5분 경과
+        </div>
+        <h2 class="text-xl font-bold" id="modeTitle">수면 환경 실시간 감지 준비 완료</h2>
+        <p class="text-sm text-slate-500 sub-text" id="modeDesc">
+          [잠자기 모드에 들어가기]를 누르면 스텝모터가 동작하며 수면 데이터 누적이 시작됩니다.
+        </p>
+      </div>
+
+      <div class="flex items-center gap-4 shrink-0">
+        <div id="sleepTimerBox" class="hidden text-right">
+          <div class="text-xs text-slate-400">수면 경과 시간</div>
+          <div id="sleepTimer" class="text-xl font-mono font-bold text-indigo-400">00:00:00</div>
+        </div>
+
+        <button id="sleepModeBtn" onclick="toggleSleepMode()"
+          class="sleep-btn-glow px-6 py-3.5 rounded-xl font-bold text-sm bg-indigo-600 hover:bg-indigo-500 text-white shadow-md transition flex items-center gap-2.5">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
+          </svg>
+          <span id="sleepBtnText">잠자기 모드에 들어가기</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 잠자기 모드 누적 결과 칸 (온습도 실링팬 / 자세 총 분석 / 코골이 판정) -->
+    <section id="summaryReportSection" class="card bg-white rounded-2xl border-2 border-indigo-500/30 p-6 shadow-md space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+        <div class="flex items-center gap-2.5">
+          <span class="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-indigo-600 text-white">수면 누적 결과</span>
+          <h3 class="text-lg font-bold">잠자기 모드 종합 분석 리포트</h3>
+        </div>
+        <span id="reportPeriodText" class="text-xs font-medium text-slate-400">
+          잠자기 모드를 켜는 순간부터 끄는 순간까지 데이터가 누적됩니다.
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- 1. 온습도 조절 결과 (실링팬 스텝모터 ON/OFF) -->
+        <div class="inner-box bg-slate-50 rounded-xl p-4 border border-slate-100 flex flex-col justify-between space-y-3">
+          <div>
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-sky-600">1. 온습도 조절 (실링팬 ON/OFF)</span>
+              <span id="fanCurrentChip" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600">실링팬 OFF</span>
+            </div>
+            <div id="reportFanMain" class="text-xl font-extrabold mt-2 text-slate-700">누적 대기 중</div>
+            <p id="reportFanSub" class="text-xs text-slate-500 sub-text mt-1">
+              적정 온습도(18~22°C, 40~60%) 이탈 시 실링팬(D14~17)이 자동 회전합니다.
+            </p>
+          </div>
+          <div class="pt-2 border-t border-slate-200/60 flex justify-between text-xs text-slate-500 sub-text">
+            <span>실링팬 작동 횟수 / 가동률</span>
+            <span id="reportFanCount" class="font-bold text-slate-700">0회 (0%)</span>
+          </div>
+        </div>
+
+        <!-- 2. 자세 총 분석 결과 -->
+        <div class="inner-box bg-slate-50 rounded-xl p-4 border border-slate-100 flex flex-col justify-between space-y-3">
+          <div>
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-emerald-600">2. 자세 총 분석 결과</span>
+              <span id="reportPostureSamples" class="text-[11px] font-semibold text-slate-400">총 0회 분석</span>
+            </div>
+            <div id="reportPostureMain" class="text-xl font-extrabold mt-2 text-slate-700">누적 대기 중</div>
+            <p id="reportPostureSub" class="text-xs text-slate-500 sub-text mt-1">
+              수면 중 가장 오래 유지된 대표 자세와 전체 비율을 종합합니다.
+            </p>
+          </div>
+          <div id="reportPostureBreakdown" class="pt-2 border-t border-slate-200/60 text-xs text-slate-500 sub-text truncate">
+            자세 분포: -
+          </div>
+        </div>
+
+        <!-- 3. 코골이 여부 누적 결과 -->
+        <div class="inner-box bg-slate-50 rounded-xl p-4 border border-slate-100 flex flex-col justify-between space-y-3">
+          <div>
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-amber-600">3. 코골이 여부 판정</span>
+              <span id="reportSnoreBadge" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600">판정 전</span>
+            </div>
+            <div id="reportSnoreMain" class="text-xl font-extrabold mt-2 text-slate-700">누적 대기 중</div>
+            <p id="reportSnoreSub" class="text-xs text-slate-500 sub-text mt-1">
+              소리 수치 200 초과 누적 빈도를 분석해 코골이 유무를 판정합니다.
+            </p>
+          </div>
+          <div class="pt-2 border-t border-slate-200/60 flex justify-between text-xs text-slate-500 sub-text">
+            <span>코골이 감지 비율 / 최대치</span>
+            <span id="reportSnoreStats" class="font-bold text-slate-700">0% / --</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3대 핵심 실시간 결과 카드 (온습도 / 소리 / 잠 자세) -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-5">
+
+      <!-- 1. 온습도 카드 -->
+      <div class="card bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-bold text-sky-600 bg-sky-50 px-2.5 py-1 rounded-lg">실시간 · 온습도</span>
+            <span id="envOverallBadge" class="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-500">대기 중</span>
+          </div>
+          <h3 class="text-sm font-medium text-slate-500 sub-text">수면 온도 & 습도 상태</h3>
+
+          <div class="grid grid-cols-2 gap-3 mt-3">
+            <div class="inner-box bg-slate-50 rounded-xl p-3 border border-slate-100">
+              <span class="text-xs text-slate-400 block">현재 온도</span>
+              <div class="flex items-baseline gap-1 mt-0.5">
+                <span id="tempVal" class="text-3xl font-extrabold">--</span>
+                <span class="text-sm font-semibold text-slate-400">°C</span>
+              </div>
+              <span id="tempStateText" class="text-xs font-semibold text-slate-400 mt-1 block">적정 18~22°C</span>
+            </div>
+
+            <div class="inner-box bg-slate-50 rounded-xl p-3 border border-slate-100">
+              <span class="text-xs text-slate-400 block">현재 습도</span>
+              <div class="flex items-baseline gap-1 mt-0.5">
+                <span id="humidityVal" class="text-3xl font-extrabold">--</span>
+                <span class="text-sm font-semibold text-slate-400">%</span>
+              </div>
+              <span id="humStateText" class="text-xs font-semibold text-slate-400 mt-1 block">적정 40~60%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+          <span id="envAdviceText" class="font-medium text-slate-500 sub-text">센서 값을 기다리는 중입니다.</span>
+          <span id="envUpdated" class="text-slate-400 shrink-0">-</span>
+        </div>
+      </div>
+
+      <!-- 2. 소리 측정 카드 (200 이하 안정 / 200 초과 코골이) -->
+      <div class="card bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-bold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-lg">실시간 · 소리 측정</span>
+            <span id="soundUpdated" class="text-xs text-slate-400">-</span>
+          </div>
+          <h3 class="text-sm font-medium text-slate-500 sub-text">소리 상태 및 측정치</h3>
+
+          <div class="flex items-center justify-between mt-3">
+            <div>
+              <div id="soundLabel" class="text-3xl font-extrabold text-slate-700">대기 중</div>
+              <p id="soundSubDesc" class="text-xs text-slate-400 mt-1">안정적(≤200) · 코골이(&gt;200)</p>
+            </div>
+            <div class="text-right inner-box bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-100">
+              <span class="text-[11px] text-slate-400 block">측정 수치</span>
+              <span id="soundVal" class="text-2xl font-mono font-bold">--</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-5 space-y-2">
+          <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden inner-box">
+            <div id="soundBar" class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
+          <div class="flex justify-between text-[11px] font-medium text-slate-400">
+            <span>안정적 (≤200)</span>
+            <span>코골이 (&gt;200)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. 잠 자세 결과 카드 -->
+      <div class="card bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-lg">5분 주기 · 잠 자세</span>
+            <span id="postureUpdated" class="text-xs text-slate-400">5분 누적 후 갱신</span>
+          </div>
+          <h3 class="text-sm font-medium text-slate-500 sub-text">잠 자세 추정 결과</h3>
+
+          <div class="mt-3">
+            <span id="postureBadge" class="inline-block px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-700 mb-1.5 hidden">--번</span>
+            <p id="postureTitle" class="text-lg font-bold leading-snug">5분간 자세 데이터 수집 중...</p>
+          </div>
+        </div>
+
+        <div class="mt-4 pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs">
+          <div class="inner-box bg-slate-50 rounded-lg p-2.5">
+            <span class="text-slate-400 block">몸통 좌 / 우 평균</span>
+            <span id="bodyAvgPair" class="font-bold">- / -</span>
+          </div>
+          <div class="inner-box bg-slate-50 rounded-lg p-2.5">
+            <span class="text-slate-400 block">다리 좌 / 우 평균</span>
+            <span id="legAvgPair" class="font-bold">- / -</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 하단 영역: 실시간 8채널 압력 센서 + 시리얼 로그 -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div class="card bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h3 class="font-bold text-base">실시간 압력 센서 8채널</h3>
+              <p class="text-xs text-slate-400">매트 부위별 실시간 압력 반응 (0 ~ 1023)</p>
+            </div>
+            <span id="pressureUpdated" class="text-xs px-2.5 py-1 rounded-md bg-slate-100 text-slate-600 font-medium">실시간 대기</span>
+          </div>
+          <div class="grid grid-cols-4 gap-3" id="pressureGrid"></div>
+        </div>
+      </div>
+
+      <div class="card bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm flex flex-col">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="font-bold text-base">실시간 시리얼 통신 로그</h3>
+            <p class="text-xs text-slate-400">아두이노 송수신 메시지 확인</p>
+          </div>
+          <button onclick="clearLogs()" class="text-xs text-slate-400 hover:text-slate-600 underline">로그 지우기</button>
+        </div>
+
+        <div id="serialConsole"
+          class="flex-1 min-h-[200px] max-h-[230px] overflow-y-auto rounded-xl bg-slate-900 text-emerald-400 font-mono text-xs p-3.5 space-y-1 leading-relaxed">
+          <div class="text-slate-400">// 상단 [아두이노 연결] 버튼을 눌러 USB 포트를 선택하세요.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // ==========================================
+    // 1. 압력센서 8개 카드 초기화
+    // ==========================================
+    const sensorLabels = [
+      "압력1 (다리 우)", "압력2 (다리 좌)", "압력3 (몸통 우)", "압력4 (몸통 좌)",
+      "압력5 (몸통 우)", "압력6 (보조)", "압력7 (몸통 좌)", "압력8 (보조)"
+    ];
+    const pressureGrid = document.getElementById('pressureGrid');
+    for (let i = 0; i < 8; i++) {
+      pressureGrid.innerHTML += `
+        <div class="inner-box bg-slate-50 border border-slate-100 rounded-xl p-3 text-center">
+          <div class="text-[11px] text-slate-400 font-medium truncate">${sensorLabels[i]}</div>
+          <div id="pVal_${i + 1}" class="text-lg font-extrabold mt-1">--</div>
+          <div class="w-full h-1.5 bg-slate-200 rounded-full mt-2 overflow-hidden">
+            <div id="pBar_${i + 1}" class="h-full bg-indigo-500 transition-all duration-200" style="width: 0%"></div>
+          </div>
+        </div>
+      `;
+    }
+
+    const postureNames = {
+      1: "[1번] 전반적으로 중앙에 누운 자세",
+      2: "[2번] 몸통이 왼쪽으로 치우친 자세",
+      3: "[3번] 몸통이 오른쪽으로 치우친 자세",
+      4: "[4번] 몸통은 중앙, 다리가 치우친 자세",
+      5: "[5번] 몸통과 다리가 모두 왼쪽에 치우친 자세",
+      6: "[6번] 몸통은 왼쪽, 다리는 오른쪽에 치우친 자세",
+      7: "[7번] 몸통은 오른쪽, 다리는 왼쪽에 치우친 자세",
+      8: "[8번] 몸통과 다리가 모두 오른쪽에 치우친 자세"
+    };
+
+    // ==========================================
+    // 2. Web Serial API 및 누적 세션 상태 변수
+    // ==========================================
+    let port = null;
+    let reader = null;
+    let writer = null;
+    let keepReading = false;
+    let isSleepMode = false;
+    let sleepSeconds = 0;
+    let sleepTimerInterval = null;
+
+    let sleepSession = {
+      startTimeStr: "",
+      envTotalCount: 0,
+      fanOnCount: 0,
+      fanSwitchOnEvents: 0,
+      lastFanState: "OFF",
+      tempSum: 0,
+      humSum: 0,
+      soundTotalCount: 0,
+      snoreCount: 0,
+      maxSound: 0,
+      postureCounts: {},
+      postureTotalCount: 0
+    };
+
+    function resetSleepSession() {
+      const now = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+      sleepSession = {
+        startTimeStr: now,
+        envTotalCount: 0,
+        fanOnCount: 0,
+        fanSwitchOnEvents: 0,
+        lastFanState: "OFF",
+        tempSum: 0,
+        humSum: 0,
+        soundTotalCount: 0,
+        snoreCount: 0,
+        maxSound: 0,
+        postureCounts: {},
+        postureTotalCount: 0
+      };
+    }
+
+    function renderAccumulatedReport(isFinished = false) {
+      const periodEl = document.getElementById('reportPeriodText');
+      const endTimeStr = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+
+      if (isFinished) {
+        periodEl.textContent = `측정 구간: ${sleepSession.startTimeStr} ~ ${endTimeStr} (총 ${formatDuration(sleepSeconds)} 수면 완료)`;
+      } else {
+        periodEl.textContent = `실시간 누적 중 (${sleepSession.startTimeStr} 시작 · 종료 시 최종 확정)`;
+      }
+
+      // 1) 온습도 조절(실링팬 ON/OFF) 요약
+      const fanMain = document.getElementById('reportFanMain');
+      const fanSub = document.getElementById('reportFanSub');
+      const fanCountEl = document.getElementById('reportFanCount');
+
+      if (sleepSession.envTotalCount > 0) {
+        const avgT = (sleepSession.tempSum / sleepSession.envTotalCount).toFixed(1);
+        const avgH = (sleepSession.humSum / sleepSession.envTotalCount).toFixed(1);
+        const onRatio = Math.round((sleepSession.fanOnCount / sleepSession.envTotalCount) * 100);
+
+        if (sleepSession.fanOnCount > 0) {
+          fanMain.textContent = `실링팬 ON 작동 (${onRatio}%)`;
+          fanMain.className = "text-xl font-extrabold mt-2 text-sky-500";
+          fanSub.textContent = `수면 평균 ${avgT}°C / ${avgH}% · 온습도 조절을 위해 실링팬 가동됨`;
+        } else {
+          fanMain.textContent = "실링팬 OFF 유지 (쾌적)";
+          fanMain.className = "text-xl font-extrabold mt-2 text-emerald-500";
+          fanSub.textContent = `수면 평균 ${avgT}°C / ${avgH}% · 적정 온습도 유지로 미가동`;
+        }
+        fanCountEl.textContent = `${sleepSession.fanSwitchOnEvents}회 (${onRatio}%)`;
+      }
+
+      // 2) 자세 총 분석 결과 요약
+      const posMain = document.getElementById('reportPostureMain');
+      const posSub = document.getElementById('reportPostureSub');
+      const posSamples = document.getElementById('reportPostureSamples');
+      const posBreak = document.getElementById('reportPostureBreakdown');
+
+      posSamples.textContent = `총 ${sleepSession.postureTotalCount}회 분석`;
+      if (sleepSession.postureTotalCount > 0) {
+        const sorted = Object.entries(sleepSession.postureCounts).sort((a, b) => b[1] - a[1]);
+        const [topPosture, topCount] = sorted[0];
+        const topPct = Math.round((topCount / sleepSession.postureTotalCount) * 100);
+
+        posMain.textContent = `${topPosture} (${topPct}%)`;
+        posMain.className = "text-xl font-extrabold mt-2 text-emerald-500";
+        posSub.textContent = sorted.length > 1
+          ? `총 ${sorted.length}가지 자세 중 '${topPosture}' 비율이 가장 높습니다.`
+          : `수면 내내 '${topPosture}'를 일관되게 유지했습니다.`;
+
+        posBreak.textContent = "분포: " + sorted.map(([k, v]) => `${k.split(' ')[0]}(${v}회)`).join(", ");
+      } else {
+        posMain.textContent = "5분 주기 데이터 대기";
+        posSub.textContent = "5분마다 판별된 자세 결과가 여기에 누적됩니다.";
+        posBreak.textContent = "자세 분포: 수집 중";
+      }
+
+      // 3) 코골이 여부 누적 판정 (200 초과 구간 기준)
+      const snoreMain = document.getElementById('reportSnoreMain');
+      const snoreSub = document.getElementById('reportSnoreSub');
+      const snoreBadge = document.getElementById('reportSnoreBadge');
+      const snoreStats = document.getElementById('reportSnoreStats');
+
+      if (sleepSession.soundTotalCount > 0) {
+        const snorePct = Math.round((sleepSession.snoreCount / sleepSession.soundTotalCount) * 100);
+        snoreStats.textContent = `${snorePct}% / 최대 ${sleepSession.maxSound}`;
+
+        if (sleepSession.snoreCount >= 3 || snorePct >= 10) {
+          snoreMain.textContent = "코골이 있음 (감지됨)";
+          snoreMain.className = "text-xl font-extrabold mt-2 text-amber-500";
+          snoreBadge.textContent = "코골이 판정";
+          snoreBadge.className = "text-[11px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-700";
+          snoreSub.textContent = `수면 중 총 ${sleepSession.snoreCount}회 코골이(>200)가 감지되었습니다.`;
+        } else {
+          snoreMain.textContent = "코골이 없음 (정상)";
+          snoreMain.className = "text-xl font-extrabold mt-2 text-emerald-500";
+          snoreBadge.textContent = "고요한 수면";
+          snoreBadge.className = "text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700";
+          snoreSub.textContent = "특이 코골이 없이 조용하고 안정적인 수면을 유지했습니다.";
+        }
+      }
+    }
+
+    function formatDuration(sec) {
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      return `${h > 0 ? h + '시간 ' : ''}${m}분 ${s}초`;
+    }
+
+    async function toggleSerialConnection() {
+      if (port) await disconnectSerial();
+      else await connectSerial();
+    }
+
+    async function connectSerial() {
+      if (!("serial" in navigator)) {
+        alert("Chrome 또는 Edge 브라우저를 사용해 주세요.");
+        return;
+      }
+      try {
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 9600 });
+
+        const textEncoder = new TextEncoderStream();
+        textEncoder.readable.pipeTo(port.writable);
+        writer = textEncoder.writable.getWriter();
+
+        updateConnectionUI(true);
+        appendLog("[시스템] 아두이노 연결 성공 (9600 bps)");
+
+        keepReading = true;
+        readSerialLoop();
+      } catch (err) {
+        appendLog("[오류] 포트 연결 실패: " + err.message);
+        port = null;
+      }
+    }
+
+    async function disconnectSerial() {
+      keepReading = false;
+      try {
+        if (reader) { await reader.cancel(); reader = null; }
+        if (writer) { await writer.close(); writer = null; }
+        if (port) { await port.close(); port = null; }
+      } catch (e) {}
+      updateConnectionUI(false);
+      appendLog("[시스템] 아두이노 연결 해제됨");
+    }
+
+    async function readSerialLoop() {
+      const textDecoder = new TextDecoderStream();
+      port.readable.pipeTo(textDecoder.writable);
+      reader = textDecoder.readable.getReader();
+
+      let buffer = "";
+      try {
+        while (keepReading) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value) {
+            buffer += value;
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop();
+            for (const line of lines) {
+              if (line.trim()) parseArduinoLine(line.trim());
+            }
+          }
+        }
+      } catch (err) {
+        appendLog("[오류] 수신 중단: " + err.message);
+      }
+    }
+
+    async function sendSerialCommand(cmd) {
+      if (!writer) {
+        appendLog(`[알림] 미연결 상태 (명령: ${cmd})`);
+        return;
+      }
+      try {
+        await writer.write(cmd + "\n");
+        appendLog(`[웹 -> 아두이노] ${cmd} 전송 완료`);
+      } catch (err) {
+        appendLog("[오류] 명령 전송 실패: " + err.message);
+      }
+    }
+
+    // ==========================================
+    // 3. 실시간 데이터 파싱 및 누적 집계 로직
+    // ==========================================
+    function parseArduinoLine(line) {
+      const nowTime = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+      // (1) 실시간 압력 8채널
+      if (line.startsWith("RT_PRESSURE:")) {
+        const vals = line.replace("RT_PRESSURE:", "").split(",");
+        vals.forEach((v, idx) => {
+          const num = parseInt(v, 10);
+          if (!isNaN(num)) {
+            const valEl = document.getElementById(`pVal_${idx + 1}`);
+            const barEl = document.getElementById(`pBar_${idx + 1}`);
+            if (valEl) valEl.textContent = num;
+            if (barEl) barEl.style.width = `${Math.min(100, (num / 1023) * 100)}%`;
+          }
+        });
+        document.getElementById('pressureUpdated').textContent = `${nowTime} 수신`;
+        return;
+      }
+
+      // (2) 실시간 소리 측정 (200 이하: 안정적 / 200 초과: 무조건 코골이)
+      if (line.startsWith("RT_SOUND:")) {
+        const soundVal = parseInt(line.replace("RT_SOUND:", ""), 10);
+        if (!isNaN(soundVal)) {
+          document.getElementById('soundVal').textContent = soundVal;
+          document.getElementById('soundUpdated').textContent = nowTime;
+
+          const labelEl = document.getElementById('soundLabel');
+          const subEl = document.getElementById('soundSubDesc');
+          const barEl = document.getElementById('soundBar');
+          const pct = Math.min(100, (soundVal / 1023) * 100);
+          barEl.style.width = `${pct}%`;
+
+          if (soundVal <= 200) {
+            labelEl.textContent = "안정적";
+            labelEl.className = "text-3xl font-extrabold text-emerald-500";
+            subEl.textContent = "주변이 고요하여 숙면하기 좋은 상태입니다. (≤200)";
+            barEl.className = "h-full bg-emerald-500 rounded-full transition-all duration-300";
+          } else {
+            labelEl.textContent = "코골이";
+            labelEl.className = "text-3xl font-extrabold text-amber-500";
+            subEl.textContent = "코골이 기준치(200 초과) 이상의 소리가 감지되고 있습니다.";
+            barEl.className = "h-full bg-amber-500 rounded-full transition-all duration-300";
+          }
+
+          if (isSleepMode) {
+            sleepSession.soundTotalCount++;
+            if (soundVal > 200) sleepSession.snoreCount++;
+            if (soundVal > sleepSession.maxSound) sleepSession.maxSound = soundVal;
+            renderAccumulatedReport(false);
+          }
+        }
+        return;
+      }
+
+      // (3) 실시간 온습도 + 실링팬 상태 누적
+      if (line.startsWith("RT_ENV:")) {
+        const [tStr, hStr] = line.replace("RT_ENV:", "").split(",");
+        const temp = parseFloat(tStr);
+        const hum = parseFloat(hStr);
+
+        if (!isNaN(temp) && !isNaN(hum)) {
+          document.getElementById('tempVal').textContent = temp.toFixed(1);
+          document.getElementById('humidityVal').textContent = hum.toFixed(1);
+          document.getElementById('envUpdated').textContent = nowTime;
+
+          const tempOk = (temp >= 18.0 && temp <= 22.0);
+          const tempStateEl = document.getElementById('tempStateText');
+          if (tempOk) {
+            tempStateEl.textContent = "적정 온도 (좋음)";
+            tempStateEl.className = "text-xs font-bold text-emerald-500 mt-1 block";
+          } else if (temp < 18.0) {
+            tempStateEl.textContent = "다소 쌀쌀함 (18°C 미만)";
+            tempStateEl.className = "text-xs font-bold text-sky-500 mt-1 block";
+          } else {
+            tempStateEl.textContent = "다소 더움 (22°C 초과)";
+            tempStateEl.className = "text-xs font-bold text-amber-500 mt-1 block";
+          }
+
+          const humOk = (hum >= 40.0 && hum <= 60.0);
+          const humStateEl = document.getElementById('humStateText');
+          if (humOk) {
+            humStateEl.textContent = "적정 습도 (좋음)";
+            humStateEl.className = "text-xs font-bold text-emerald-500 mt-1 block";
+          } else if (hum < 40.0) {
+            humStateEl.textContent = "건조함 (40% 미만)";
+            humStateEl.className = "text-xs font-bold text-amber-500 mt-1 block";
+          } else {
+            humStateEl.textContent = "습함 (60% 초과)";
+            humStateEl.className = "text-xs font-bold text-sky-500 mt-1 block";
+          }
+
+          const badgeEl = document.getElementById('envOverallBadge');
+          const adviceEl = document.getElementById('envAdviceText');
+          if (tempOk && humOk) {
+            badgeEl.textContent = "수면 최적 (좋음)";
+            badgeEl.className = "text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700";
+            adviceEl.textContent = "온도와 습도 모두 숙면에 가장 좋은 쾌적한 상태입니다.";
+          } else if (tempOk || humOk) {
+            badgeEl.textContent = "보통 (일부 조절 권장)";
+            badgeEl.className = "text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-700";
+            adviceEl.textContent = !tempOk ? "적정 수면 온도(18~22°C)로 맞추면 더 좋습니다." : "적정 수면 습도(40~60%)로 맞추면 더 좋습니다.";
+          } else {
+            badgeEl.textContent = "환경 조절 필요";
+            badgeEl.className = "text-xs font-bold px-2.5 py-1 rounded-full bg-rose-100 text-rose-700";
+            adviceEl.textContent = "온도(18~22°C)와 습도(40~60%) 모두 적정 범위를 벗어났습니다.";
+          }
+
+          if (isSleepMode) {
+            sleepSession.envTotalCount++;
+            sleepSession.tempSum += temp;
+            sleepSession.humSum += hum;
+
+            const isFanOn = !(tempOk && humOk);
+            updateFanChipUI(isFanOn ? "ON" : "OFF");
+
+            if (isFanOn) {
+              sleepSession.fanOnCount++;
+              if (sleepSession.lastFanState === "OFF") {
+                sleepSession.fanSwitchOnEvents++;
+              }
+              sleepSession.lastFanState = "ON";
+            } else {
+              sleepSession.lastFanState = "OFF";
+            }
+            renderAccumulatedReport(false);
+          }
+        }
+        return;
+      }
+
+      if (line.startsWith("FAN_STATE:")) {
+        const state = line.replace("FAN_STATE:", "").trim();
+        updateFanChipUI(state);
+        appendLog(`[실링팬 스텝모터] ${state}`);
+        return;
+      }
+
+      if (line.startsWith("RT_ENV_ERR:")) {
+        document.getElementById('envAdviceText').textContent = "온습도 센서(7번 핀) 신호 확인 중...";
+        return;
+      }
+
+      appendLog(line);
+
+      if (line.startsWith("MINUTE_PROGRESS:")) {
+        const m = line.replace("MINUTE_PROGRESS:", "").trim();
+        const counterEl = document.getElementById('minuteCounter');
+        if (counterEl) counterEl.textContent = m;
+      }
+
+      if (line.startsWith("POSTURE_DETAIL:")) {
+        const [bL, bR, lL, lR] = line.replace("POSTURE_DETAIL:", "").split(",");
+        document.getElementById('bodyAvgPair').textContent = `${bL} / ${bR}`;
+        document.getElementById('legAvgPair').textContent = `${lL} / ${lR}`;
+      }
+
+      // (4) 5분 자세 추정 결과
+      if (line.startsWith("자세 추정 결과:")) {
+        const resultRaw = line.replace("자세 추정 결과:", "").trim();
+        const codeMatch = resultRaw.match(/\[(\d+번)\]\s*(.+)/);
+        const badgeEl = document.getElementById('postureBadge');
+        const titleEl = document.getElementById('postureTitle');
+
+        let cleanName = resultRaw;
+        if (codeMatch) {
+          badgeEl.textContent = codeMatch[1];
+          badgeEl.classList.remove('hidden');
+          titleEl.textContent = codeMatch[2];
+          cleanName = `${codeMatch[1]} ${codeMatch[2].replace(" 추정", "")}`;
+        } else {
+          badgeEl.classList.add('hidden');
+          titleEl.textContent = resultRaw;
+        }
+        document.getElementById('postureUpdated').textContent = `${nowTime} 판별 완료`;
+        const counterEl = document.getElementById('minuteCounter');
+        if (counterEl) counterEl.textContent = "0";
+
+        if (isSleepMode) {
+          sleepSession.postureTotalCount++;
+          sleepSession.postureCounts[cleanName] = (sleepSession.postureCounts[cleanName] || 0) + 1;
+          renderAccumulatedReport(false);
+        }
+      }
+
+      // (5) 아두이노에서 SLEEP_OFF 시 보낸 최종 요약 패킷 동기화
+      if (line.startsWith("SLEEP_SUMMARY:")) {
+        const parts = line.replace("SLEEP_SUMMARY:", "").split(",");
+        if (parts.length >= 10) {
+          const [avgT, avgH, fanRatio, fanCnt, topCode, topCnt, posTotal, hasSnore, snoreRatio, maxSnd] = parts;
+          document.getElementById('reportFanMain').textContent = parseInt(fanRatio) > 0
+            ? `실링팬 ON 작동 (${fanRatio}%)`
+            : "실링팬 OFF 유지 (쾌적)";
+          document.getElementById('reportFanSub').textContent = `아두이노 집계 평균 온도 ${avgT}°C / 습도 ${avgH}%`;
+          document.getElementById('reportFanCount').textContent = `${fanCnt}회 (${fanRatio}%)`;
+
+          if (parseInt(posTotal) > 0 && parseInt(topCode) > 0) {
+            const pName = postureNames[parseInt(topCode)] || `${topCode}번 자세`;
+            const pPct = Math.round((parseInt(topCnt) / parseInt(posTotal)) * 100);
+            document.getElementById('reportPostureMain').textContent = `${pName} (${pPct}%)`;
+            document.getElementById('reportPostureSamples').textContent = `총 ${posTotal}회 분석`;
+          }
+
+          const isSnoring = parseInt(hasSnore) === 1;
+          document.getElementById('reportSnoreMain').textContent = isSnoring ? "코골이 있음 (감지됨)" : "코골이 없음 (정상)";
+          document.getElementById('reportSnoreStats').textContent = `${snoreRatio}% / 최대 ${maxSnd}`;
+        }
+      }
+    }
+
+    function updateFanChipUI(state) {
+      const chip = document.getElementById('fanCurrentChip');
+      if (state === "ON") {
+        chip.textContent = "실링팬 ON (회전 중)";
+        chip.className = "text-[11px] font-bold px-2 py-0.5 rounded bg-sky-100 text-sky-700";
+      } else {
+        chip.textContent = "실링팬 OFF";
+        chip.className = "text-[11px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600";
+      }
+    }
+
+    // ==========================================
+    // 4. 잠자기 모드 ON/OFF 전환
+    // ==========================================
+    function toggleSleepMode() {
+      isSleepMode = !isSleepMode;
+      const body = document.body;
+      const btn = document.getElementById('sleepModeBtn');
+      const btnText = document.getElementById('sleepBtnText');
+      const modeTitle = document.getElementById('modeTitle');
+      const modeDesc = document.getElementById('modeDesc');
+      const modeTag = document.getElementById('modeTag');
+      const timerBox = document.getElementById('sleepTimerBox');
+
+      if (isSleepMode) {
+        resetSleepSession();
+        renderAccumulatedReport(false);
+
+        body.classList.add('sleep-active');
+        btn.classList.remove('bg-indigo-600', 'hover:bg-indigo-500');
+        btn.classList.add('bg-slate-700', 'hover:bg-slate-600');
+        btnText.textContent = "잠자기 모드 종료하기";
+        modeTag.textContent = "잠자기 모드 작동 중 · 데이터 실시간 누적 중";
+        modeTitle.textContent = "잠자기 모드가 활성화되었습니다";
+        modeDesc.textContent = "스텝모터가 동작했으며 실링팬(D14~17) 제어, 잠 자세, 코골이 여부를 누적 중입니다.";
+        timerBox.classList.remove('hidden');
+
+        sendSerialCommand("SLEEP_ON");
+
+        sleepSeconds = 0;
+        sleepTimerInterval = setInterval(() => {
+          sleepSeconds++;
+          const hrs = String(Math.floor(sleepSeconds / 3600)).padStart(2, '0');
+          const mins = String(Math.floor((sleepSeconds % 3600) / 60)).padStart(2, '0');
+          const secs = String(sleepSeconds % 60).padStart(2, '0');
+          document.getElementById('sleepTimer').textContent = `${hrs}:${mins}:${secs}`;
+        }, 1000);
+      } else {
+        body.classList.remove('sleep-active');
+        btn.classList.add('bg-indigo-600', 'hover:bg-indigo-500');
+        btn.classList.remove('bg-slate-700', 'hover:bg-slate-600');
+        btnText.textContent = "잠자기 모드에 들어가기";
+        modeTag.innerHTML = '실시간 모니터링 중 · 다음 자세 판별까지 <span id="minuteCounter">0</span>/5분 경과';
+        modeTitle.textContent = "수면 종료 · 누적 리포트가 완성되었습니다";
+        modeDesc.textContent = "아래 [잠자기 모드 종합 분석 리포트]에서 누적 결과를 확인하세요.";
+        timerBox.classList.add('hidden');
+
+        sendSerialCommand("SLEEP_OFF");
+        clearInterval(sleepTimerInterval);
+        updateFanChipUI("OFF");
+
+        renderAccumulatedReport(true);
+      }
+    }
+
+    // ==========================================
+    // 5. 유틸리티 & 테스트 미리보기
+    // ==========================================
+    function updateConnectionUI(connected) {
+      const badge = document.getElementById('statusBadge');
+      const dot = document.getElementById('statusDot');
+      const text = document.getElementById('statusText');
+      const btnText = document.getElementById('connectBtnText');
+
+      if (connected) {
+        badge.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700";
+        dot.className = "w-2 h-2 rounded-full bg-emerald-500 animate-ping";
+        text.textContent = "연결됨 (실시간)";
+        btnText.textContent = "연결 해제";
+      } else {
+        badge.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600";
+        dot.className = "w-2 h-2 rounded-full bg-slate-400";
+        text.textContent = "미연결";
+        btnText.textContent = "아두이노 연결";
+      }
+    }
+
+    function appendLog(msg) {
+      const consoleEl = document.getElementById('serialConsole');
+      const lineDiv = document.createElement('div');
+      lineDiv.textContent = msg;
+      consoleEl.appendChild(lineDiv);
+      if (consoleEl.children.length > 80) {
+        consoleEl.removeChild(consoleEl.firstChild);
+      }
+      consoleEl.scrollTop = consoleEl.scrollHeight;
+    }
+
+    function clearLogs() {
+      document.getElementById('serialConsole').innerHTML = '';
+    }
+
+    let demoStep = 0;
+    function runDemoSample() {
+      if (!isSleepMode) toggleSleepMode();
+      const scenarios = [
+        [
+          "RT_ENV:20.5,52.0",
+          "RT_SOUND:140",
+          "RT_PRESSURE:180,190,420,430,415,100,425,95",
+          "POSTURE_DETAIL:427.5,417.5,190.0,180.0",
+          "자세 추정 결과: [1번] 전반적으로 중앙에 누운 자세 추정"
+        ],
+        [
+          "RT_ENV:24.8,48.0",
+          "RT_SOUND:320",
+          "RT_PRESSURE:150,160,310,650,300,110,670,105",
+          "POSTURE_DETAIL:660.0,305.0,160.0,150.0",
+          "자세 추정 결과: [2번] 몸통이 왼쪽으로 치우친 자세 추정"
+        ],
+        [
+          "RT_ENV:25.2,64.0",
+          "RT_SOUND:940",
+          "RT_PRESSURE:155,165,305,640,310,115,660,100",
+          "POSTURE_DETAIL:650.0,307.5,165.0,155.0",
+          "자세 추정 결과: [2번] 몸통이 왼쪽으로 치우친 자세 추정"
+        ]
+      ];
+      const current = scenarios[demoStep % scenarios.length];
+      demoStep++;
+      current.forEach(line => parseArduinoLine(line));
+    }
+  </script>
+</body>
+</html>
